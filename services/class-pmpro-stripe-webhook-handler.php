@@ -642,8 +642,7 @@ class PMPro_Stripe_Webhook_Handler {
 		self::populate_order_from_payment( $order, $payment_method, empty( $subscription ) ? null : $subscription->customer );
 
 		// Update the amounts paid.
-		$currency = pmpro_get_currency();
-		$currency_unit_multiplier = pow( 10, intval( $currency['decimals'] ) );
+		$currency_unit_multiplier = PMProGateway_stripe::get_currency_unit_multiplier();
 
 		$order->total = (float) $checkout_session->amount_total / $currency_unit_multiplier;
 		if ( in_array( get_option( 'pmpro_stripe_tax' ), array( 'inclusive', 'exclusive' ), true ) ) {
@@ -1154,10 +1153,7 @@ class PMPro_Stripe_Webhook_Handler {
 		$order_data['payment_transaction_id'] = $invoice->id;
 
 		// Set order pricing data.
-		$currency_unit_multiplier = 100; // Default to 100 cents / USD.
-		if ( is_array( $pmpro_currencies[ $pmpro_currency ] ) && isset( $pmpro_currencies[ $pmpro_currency ]['decimals'] ) ) {
-			$currency_unit_multiplier = pow( 10, intval( $pmpro_currencies[ $pmpro_currency ]['decimals'] ) );
-		}
+		$currency_unit_multiplier = PMProGateway_stripe::get_currency_unit_multiplier();
 		$order_data['total']    = ( ! empty( $invoice->total ) ? $invoice->total / $currency_unit_multiplier : 0 );
 		$order_data['subtotal'] = ( ! empty( $invoice->subtotal ) ? $invoice->subtotal / $currency_unit_multiplier : 0 );
 		// invoice->tax was removed in Stripe API 2025-03-31.basil. Derive tax from total_excluding_tax instead.

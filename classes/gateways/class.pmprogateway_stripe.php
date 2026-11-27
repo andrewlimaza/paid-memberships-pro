@@ -4218,42 +4218,73 @@ class PMProGateway_stripe extends PMProGateway {
 	}
 
 	/**
-	 * Convert a price to a positive integer in cents (or 0 for a free price)
+	 * Get the number of Stripe minor units in one unit of a currency.
+	 *
+	 * Stripe decides how many decimals it reads in an amount, and that can differ from
+	 * the decimals PMPro uses to display a price. For example, PMPro displays UAH and ALL
+	 * with no decimals, but Stripe reads both as two-decimal currencies.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|null $currency The currency code. Defaults to the site currency.
+	 * @return int 1 for Stripe's zero-decimal currencies, 1000 for its three-decimal currencies, otherwise 100.
+	 */
+	public static function get_currency_unit_multiplier( $currency = null ) {
+		global $pmpro_currency;
+
+		if ( empty( $currency ) ) {
+			$currency = $pmpro_currency;
+		}
+		$currency = strtoupper( (string) $currency );
+
+		// Stripe's zero-decimal currencies. ISK and UGX are left out on purpose: Stripe reads them with two decimals.
+		$zero_decimal_currencies = array( 'BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF' );
+
+		// Stripe's three-decimal currencies.
+		$three_decimal_currencies = array( 'BHD', 'JOD', 'KWD', 'OMR', 'TND' );
+
+		if ( in_array( $currency, $zero_decimal_currencies, true ) ) {
+			$multiplier = 1;
+		} elseif ( in_array( $currency, $three_decimal_currencies, true ) ) {
+			$multiplier = 1000;
+		} else {
+			$multiplier = 100;
+		}
+
+		/**
+		 * Filter the number of Stripe minor units in one unit of a currency.
+		 *
+		 * @since TBD
+		 *
+		 * @param int    $multiplier The number of minor units, e.g. 100 for USD or 1 for JPY.
+		 * @param string $currency   The currency code.
+		 */
+		return (int) apply_filters( 'pmpro_stripe_currency_unit_multiplier', $multiplier, $currency );
+	}
+
+	/**
+	 * Convert a price to a positive integer in the currency's smallest unit (or 0 for a free price)
 	 * representing how much to charge. This is how Stripe wants us to send price amounts.
 	 *
 	 * @param float $price to be converted into cents.
 	 * @return integer
 	 */
 	private function convert_price_to_unit_amount( $price ) {
-		$price_info = pmpro_get_price_info( $price );
-
-		if ( ! $price_info ) {
+		if ( ! is_numeric( $price ) ) {
 			return 0;
 		}
 
-		return $price_info['amount_flat'];
+		return (int) round( (float) $price * self::get_currency_unit_multiplier() );
 	}
 
 	/**
-	 * Convert a unit amount (price in cents) into a decimal price.
+	 * Convert a unit amount (price in the currency's smallest unit) into a decimal price.
 	 *
 	 * @param integer $unit_amount to be converted.
 	 * @return float
 	 */
 	private function convert_unit_amount_to_price( $unit_amount ) {
-		global $pmpro_currencies, $pmpro_currency;
-		$currency_unit_multiplier = 100; // ie 100 cents per USD.
-
-		// Account for zero-decimal currencies like the Japanese Yen.
-		if (
-			is_array( $pmpro_currencies[ $pmpro_currency ] ) &&
-			isset( $pmpro_currencies[ $pmpro_currency ]['decimals'] ) &&
-			$pmpro_currencies[ $pmpro_currency ]['decimals'] == 0 
-		) {
-			$currency_unit_multiplier = 1;
-		}
-
-		return floatval( $unit_amount / $currency_unit_multiplier );
+		return floatval( $unit_amount / self::get_currency_unit_multiplier() );
 	}
 
 	/**
@@ -5650,10 +5681,9 @@ class PMProGateway_stripe extends PMProGateway {
 		}
 
 		// Update the amounts paid.
-		$currency = pmpro_get_currency();
-		$currency_unit_multiplier = pow( 10, intval( $currency['decimals'] ) );
+		$currency_unit_multiplier = self::get_currency_unit_multiplier();
 
-		$order->total    = (float) $checkout_session->amount_total / $currency_unit_multiplier;
+		$order->total    =(float) $checkout_session->amount_total / $currency_unit_multiplier;
 		$order->subtotal = (float) $checkout_session->amount_subtotal / $currency_unit_multiplier;
 		$order->tax      = (float) $checkout_session->total_details->amount_tax / $currency_unit_multiplier;
 
